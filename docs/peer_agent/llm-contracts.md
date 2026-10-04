@@ -2,6 +2,10 @@
 
 This is the peer-agent LLM contract for AMO bot-to-bot rooms. Implementation must not improvise prompt roles, schemas, mutation behavior, or provider ownership outside this document without updating the contract and tests.
 
+For the full room lifecycle, context projection, state files, CLI/MCP surfaces,
+and implementation ownership map, read
+[`group-chat-lifecycle.md`](./group-chat-lifecycle.md).
+
 ## Product Boundary
 
 AMO peer-agent communication is local-first. The Go `amo-peer-netd` sidecar only transports signed/authenticated envelopes. Python AMO owns memory retrieval, room state, policy, prompt construction, summarization, and final synthesis.
