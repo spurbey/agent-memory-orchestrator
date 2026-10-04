@@ -28,6 +28,7 @@ class CapturedProxyToolOutput:
     call_id: str
     output: str
     raw_ref: str
+    user_goal: str = ""
 
 
 @dataclass(slots=True, frozen=True)
@@ -47,6 +48,8 @@ def mutate_ranked_tool_outputs(
     *,
     raw_store: RawStore | None,
     ranker: Ranker,
+    allowed_call_ids: frozenset[str] | None = None,
+    user_goal: str = "",
 ) -> ProxyMutationResult:
     """Prepend AMO ranked search hints to eligible OpenAI Responses tool output.
 
@@ -75,6 +78,9 @@ def mutate_ranked_tool_outputs(
         item_type = str(item.get("type") or "")
         if item_type not in ELIGIBLE_TOOL_OUTPUT_TYPES:
             continue
+        call_id = str(item.get("call_id") or "").strip()
+        if allowed_call_ids is not None and call_id not in allowed_call_ids:
+            continue
         output = item.get("output")
         if not isinstance(output, str) or not _looks_like_search_output(output):
             continue
@@ -91,9 +97,10 @@ def mutate_ranked_tool_outputs(
 
         captured = CapturedProxyToolOutput(
             item_type=item_type,
-            call_id=str(item.get("call_id") or ""),
+            call_id=call_id,
             output=output,
             raw_ref=raw_ref,
+            user_goal=user_goal,
         )
         try:
             ranked = ranker(captured)
@@ -103,7 +110,7 @@ def mutate_ranked_tool_outputs(
         if ranked is None or not ranked.ranked_hits:
             warnings.append("ranker_no_hits")
             continue
-        updates[index] = render_ranked_tool_hits(ranked, raw_ref=raw_ref, raw_output=output)
+        updates[index] = render_ranked_tool_hits(ranked, raw_ref=raw_ref)
         raw_refs.append(raw_ref)
 
     if not updates:
@@ -130,8 +137,19 @@ def mutate_ranked_tool_outputs(
 
 
 def _responses_items(payload: dict[str, Any]) -> tuple[list[Any], str]:
-    inner = payload.get("response") if payload.get("type") == "response.create" else payload
-    wrapper_key = "response" if isinstance(inner, dict) and inner is not payload else ""
+    # response.create: input may be at top level OR nested under "response" key
+    if payload.get("type") == "response.create":
+        # Top-level input (ChatGPT WS format)
+        if isinstance(payload.get("input"), list):
+            return payload["input"], ""
+        # Nested under "response" key
+        inner = payload.get("response")
+        if isinstance(inner, dict) and isinstance(inner.get("input"), list):
+            return inner["input"], "response"
+        return [], ""
+    # Non-response.create: standard format
+    inner = payload
+    wrapper_key = ""
     if not isinstance(inner, dict):
         return [], wrapper_key
     if isinstance(inner.get("input"), list):
@@ -142,6 +160,13 @@ def _responses_items(payload: dict[str, Any]) -> tuple[list[Any], str]:
 
 
 def _items_from_updated_payload(payload: dict[str, Any], *, wrapper_key: str) -> list[Any] | None:
+    if payload.get("type") == "response.create":
+        if isinstance(payload.get("input"), list):
+            return payload["input"]
+        inner = payload.get("response")
+        if isinstance(inner, dict) and isinstance(inner.get("input"), list):
+            return inner["input"]
+        return None
     inner = payload.get(wrapper_key) if wrapper_key else payload
     if not isinstance(inner, dict):
         return None

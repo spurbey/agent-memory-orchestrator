@@ -7,17 +7,10 @@ def render_ranked_tool_hits(
     result: RankToolHitsResult,
     *,
     raw_ref: str,
-    raw_output: str,
     max_hits: int = 5,
     max_lines_per_hit: int = 2,
-    max_raw_excerpt_chars: int = 1800,
 ) -> str:
-    """Render ranked rg/grep results for a proxy-mutated tool output.
-
-    The proxy slice is ranked-first, not ranked-only: the model sees AMO's
-    ranking plus a stable raw reference and bounded excerpt. Lossless raw
-    recovery is owned by the raw store, not by this text block.
-    """
+    """Render ranked rg results while retaining a lossless raw reference."""
 
     lines: list[str] = ["AMO_RANKED_TOOL_HITS"]
     if not result.ranked_hits:
@@ -31,17 +24,8 @@ def render_ranked_tool_hits(
         for line in hit.line_refs[:max_lines_per_hit]:
             lines.append(f"   line {line.line}: {line.text}")
 
-    lines.extend(("", f"RAW_OUTPUT_REF {raw_ref}", "RAW_OUTPUT_EXCERPT"))
-    excerpt = _bounded_excerpt(raw_output, max_chars=max_raw_excerpt_chars)
-    lines.append(excerpt if excerpt else "<empty>")
+    lines.extend(("", f"RAW_OUTPUT_REF {raw_ref}"))
     return "\n".join(lines)
-
-
-def _bounded_excerpt(text: str, *, max_chars: int) -> str:
-    normalized = str(text or "").strip()
-    if len(normalized) <= max_chars:
-        return normalized
-    return normalized[:max_chars].rstrip() + "\n... <raw output truncated; use RAW_OUTPUT_REF for lossless recovery>"
 
 
 __all__ = ["render_ranked_tool_hits"]

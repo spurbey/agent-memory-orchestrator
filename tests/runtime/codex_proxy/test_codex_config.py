@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from agent_memory_orchestrator.runtime.codex_proxy.codex_config import (
@@ -50,6 +52,28 @@ def test_wrap_injects_correct_port(tmp_path):
     wrap(PORT, config_path=cfg)
     content = _read(cfg)
     assert f"http://127.0.0.1:{PORT}/v1" in content
+    assert 'wire_api = "responses"' in content
+
+
+def test_wrap_enables_openai_auth_for_chatgpt_login(tmp_path):
+    cfg = tmp_path / "config.toml"
+    (tmp_path / "auth.json").write_text(
+        json.dumps({"auth_mode": "chatgpt", "tokens": {"account_id": "acct_test"}}),
+        encoding="utf-8",
+    )
+
+    wrap(PORT, config_path=cfg)
+
+    assert "requires_openai_auth = true" in _read(cfg)
+
+
+def test_wrap_does_not_force_openai_auth_for_api_key_login(tmp_path):
+    cfg = tmp_path / "config.toml"
+    (tmp_path / "auth.json").write_text(json.dumps({"auth_mode": "apikey"}), encoding="utf-8")
+
+    wrap(PORT, config_path=cfg)
+
+    assert "requires_openai_auth" not in _read(cfg)
 
 
 def test_wrap_is_idempotent(tmp_path):

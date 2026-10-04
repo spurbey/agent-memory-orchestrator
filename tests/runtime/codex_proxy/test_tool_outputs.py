@@ -35,8 +35,45 @@ def test_mutates_wrapped_responses_tool_output_after_raw_store() -> None:
     assert output.startswith("AMO_RANKED_TOOL_HITS")
     assert "1. src/a.py score=0.9100 matches=1" in output
     assert f"RAW_OUTPUT_REF {result.raw_refs[0]}" in output
-    assert "RAW_OUTPUT_EXCERPT" in output
+    assert "RAW_OUTPUT_EXCERPT" not in output
+    assert "src/b.py:20:def other():" not in output
     assert payload["response"]["input"][0]["output"].startswith("src/a.py")
+
+
+def test_only_mutates_output_from_allowed_rg_call() -> None:
+    payload = {
+        "input": [
+            {"type": "function_call_output", "call_id": "rg_call", "output": "src/a.py:1:x"},
+            {"type": "function_call_output", "call_id": "test_call", "output": "src/b.py:2:error"},
+        ]
+    }
+
+    result = mutate_ranked_tool_outputs(
+        payload,
+        raw_store=lambda _ref, _text: True,
+        ranker=_ranker,
+        allowed_call_ids=frozenset({"rg_call"}),
+    )
+
+    assert result.modified is True
+    assert result.payload["input"][0]["output"].startswith("AMO_RANKED_TOOL_HITS")
+    assert result.payload["input"][1]["output"] == "src/b.py:2:error"
+
+
+def test_passes_user_goal_to_ranker() -> None:
+    captured: list[CapturedProxyToolOutput] = []
+    payload = {"input": [{"type": "function_call_output", "call_id": "rg_call", "output": "src/a.py:1:x"}]}
+
+    result = mutate_ranked_tool_outputs(
+        payload,
+        raw_store=lambda _ref, _text: True,
+        ranker=lambda item: captured.append(item) or _ranker(item),
+        allowed_call_ids=frozenset({"rg_call"}),
+        user_goal="find the snapshot implementation",
+    )
+
+    assert result.modified is True
+    assert captured[0].user_goal == "find the snapshot implementation"
 
 
 def test_fails_open_when_raw_store_missing() -> None:
