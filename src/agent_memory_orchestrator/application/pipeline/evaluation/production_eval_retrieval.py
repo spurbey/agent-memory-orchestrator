@@ -353,7 +353,9 @@ class _ReadOnlyEmbeddingSearch:
         graph_scope: str = "",
         limit: int = 10,
         backend: str = "auto",
+        repo_id: str = "",
     ) -> tuple[list[GraphEmbeddingHit], str]:
+        del backend, repo_id
         rows = self.conn.execute(
             """
             SELECT *

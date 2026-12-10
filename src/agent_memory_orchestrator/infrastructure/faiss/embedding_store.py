@@ -304,6 +304,7 @@ class GraphEmbeddingStore:
         model: str,
         graph_scope: str = "",
         graph_paths: set[str] | None = None,
+        repo_id: str = "",
     ) -> GraphFaissBuildResult:
         records = self.list_records(embedding_kind=embedding_kind, model=model, graph_scope=graph_scope, status="active")
         if graph_paths is not None:
@@ -327,7 +328,13 @@ class GraphEmbeddingStore:
                 embedding_kind,
                 reason=f"faiss_unavailable:{exc}",
             )
-        index_path, metadata_path = self._faiss_paths(embedding_kind=embedding_kind, model=model, graph_scope=graph_scope)
+        safe_repo_id = str(repo_id or "").strip()
+        index_path, metadata_path = self._faiss_paths(
+            embedding_kind=embedding_kind,
+            model=model,
+            graph_scope=graph_scope,
+            repo_id=safe_repo_id,
+        )
         index_path.parent.mkdir(parents=True, exist_ok=True)
         matrix = np.array([record.vector for record in compatible], dtype="float32")
         faiss.normalize_L2(matrix)
@@ -343,6 +350,7 @@ class GraphEmbeddingStore:
                     "model": model,
                     "embedding_kind": embedding_kind,
                     "graph_scope": graph_scope,
+                    "repo_id": safe_repo_id,
                 },
                 indent=2,
                 ensure_ascii=False,
@@ -368,8 +376,14 @@ class GraphEmbeddingStore:
         model: str,
         graph_scope: str = "",
         limit: int = 10,
+        repo_id: str = "",
     ) -> tuple[list[GraphEmbeddingHit], str]:
-        index_path, metadata_path = self._faiss_paths(embedding_kind=embedding_kind, model=model, graph_scope=graph_scope)
+        index_path, metadata_path = self._faiss_paths(
+            embedding_kind=embedding_kind,
+            model=model,
+            graph_scope=graph_scope,
+            repo_id=repo_id,
+        )
         if not index_path.exists() or not metadata_path.exists():
             return [], "index_missing"
         try:
@@ -411,6 +425,7 @@ class GraphEmbeddingStore:
         graph_scope: str = "",
         limit: int = 10,
         backend: str = "auto",
+        repo_id: str = "",
     ) -> tuple[list[GraphEmbeddingHit], str]:
         if backend in {"auto", "faiss"}:
             hits, status = self.search_faiss(
@@ -419,6 +434,7 @@ class GraphEmbeddingStore:
                 model=model,
                 graph_scope=graph_scope,
                 limit=limit,
+                repo_id=repo_id,
             )
             if hits or backend == "faiss":
                 return hits, f"faiss:{status}"
@@ -451,8 +467,20 @@ class GraphEmbeddingStore:
         )
         self.conn.commit()
 
-    def _faiss_paths(self, *, embedding_kind: str, model: str, graph_scope: str) -> tuple[Path, Path]:
-        safe = _safe_part(f"graph_{graph_scope or 'all'}_{embedding_kind}_{model}")
+    def _faiss_paths(
+        self,
+        *,
+        embedding_kind: str,
+        model: str,
+        graph_scope: str,
+        repo_id: str = "",
+    ) -> tuple[Path, Path]:
+        safe_repo = _safe_part(repo_id) if str(repo_id or "").strip() else ""
+        parts = ["graph", graph_scope or "all"]
+        if safe_repo:
+            parts.append(safe_repo)
+        parts.extend([embedding_kind, model])
+        safe = _safe_part("_".join(parts))
         index_dir = self.db_path.parent / "indexes" / self.db_path.stem
         return index_dir / f"{safe}.faiss", index_dir / f"{safe}.json"
 

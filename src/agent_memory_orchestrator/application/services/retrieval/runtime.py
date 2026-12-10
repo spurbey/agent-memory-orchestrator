@@ -85,11 +85,18 @@ def embed_retrieval_index(
             extraction_run_id="graph_retrieval_index",
             limit=max(0, int(limit)),
         )
+        active_paths = (
+            {doc.doc_id for doc in index.list_documents(limit=100000, repo_id=repo_id)}
+            if rebuild_faiss and repo_id
+            else None
+        )
         faiss = (
             embedding_store.build_faiss_cache(
                 embedding_kind="retrieval_text",
                 model=embedding_model,
                 graph_scope=scope,
+                graph_paths=active_paths,
+                repo_id=repo_id,
             ).as_dict()
             if rebuild_faiss
             else {"status": "skipped", "reason": "disabled"}

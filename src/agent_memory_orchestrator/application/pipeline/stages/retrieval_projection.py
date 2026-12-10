@@ -207,6 +207,7 @@ def run_faiss_stage(runner: Any, job: dict[str, Any], artifact_dir: Path, stage_
             model=runner.settings.embedding_model,
             graph_scope="v2",
             graph_paths={doc.doc_id for doc in active_docs},
+            repo_id=repo_id,
         )
     finally:
         conn.close()
