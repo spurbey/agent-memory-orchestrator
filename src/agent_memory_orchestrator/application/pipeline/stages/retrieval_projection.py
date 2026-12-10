@@ -79,22 +79,29 @@ def run_retrieval_docs_stage(runner: Any, job: dict[str, Any], artifact_dir: Pat
         }
         if retrieval_source == "curated_graph_manifest" and docs:
             activation_gate = _retrieval_projection_activation_gate(docs)
-            projection = index.upsert_projection(
-                projection_id=projection_id,
-                repo_id=repo_id,
-                projection_version=RETRIEVAL_PROJECTION_VERSION,
-                source_artifact_hash=str(manifest_info.get("curated_input_hash") or ""),
-                doc_content_hash=doc_content_hash,
-                status="building",
-                metadata={"retrieval_source": retrieval_source, "activation_gate": activation_gate, **manifest_info},
-            )
-            index.replace_projection_documents(docs, repo_id=repo_id, projection_id=projection_id)
             if activation_gate["passed"]:
+                projection = index.upsert_projection(
+                    projection_id=projection_id,
+                    repo_id=repo_id,
+                    projection_version=RETRIEVAL_PROJECTION_VERSION,
+                    source_artifact_hash=str(manifest_info.get("curated_input_hash") or ""),
+                    doc_content_hash=doc_content_hash,
+                    status="building",
+                    metadata={"retrieval_source": retrieval_source, "activation_gate": activation_gate, **manifest_info},
+                )
+                index.replace_projection_documents(docs, repo_id=repo_id, projection_id=projection_id)
                 index.set_projection_status(projection_id, "validated")
                 projection = index.activate_projection(repo_id=repo_id, projection_id=projection_id)
             else:
-                index.set_projection_status(projection_id, "review_required")
-                projection = index.projection(projection_id) or {}
+                projection = index.upsert_projection(
+                    projection_id=projection_id,
+                    repo_id=repo_id,
+                    projection_version=RETRIEVAL_PROJECTION_VERSION,
+                    source_artifact_hash=str(manifest_info.get("curated_input_hash") or ""),
+                    doc_content_hash=doc_content_hash,
+                    status="review_required",
+                    metadata={"retrieval_source": retrieval_source, "activation_gate": activation_gate, **manifest_info},
+                )
     finally:
         conn.close()
     output = stage_dir / "retrieval_docs_result.json"
