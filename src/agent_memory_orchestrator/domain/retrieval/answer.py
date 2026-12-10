@@ -15,6 +15,44 @@ from .answer_utils import _unique_public_values
 from .text import clip_text as _clip
 
 
+class _CachedTraceGraphStore:
+    """Cache graph list calls across hits within one answer build."""
+
+    def __init__(self, inner: TraceGraphStore) -> None:
+        self._inner = inner
+        self._nodes: dict[tuple[int, tuple[str, ...] | None, str, str], list[dict[str, Any]]] = {}
+        self._edges: dict[tuple[int, str, tuple[str, ...] | None], list[dict[str, Any]]] = {}
+
+    def list_nodes(
+        self,
+        *,
+        limit: int = 25,
+        kinds: list[str] | None = None,
+        session_id: str = "",
+        status: str = "",
+    ) -> list[dict[str, Any]]:
+        key = (int(limit), tuple(kinds) if kinds is not None else None, session_id, status)
+        cached = self._nodes.get(key)
+        if cached is None:
+            cached = self._inner.list_nodes(limit=limit, kinds=kinds, session_id=session_id, status=status)
+            self._nodes[key] = cached
+        return cached
+
+    def list_edges(
+        self,
+        *,
+        limit: int = 100,
+        session_id: str = "",
+        kinds: list[str] | None = None,
+    ) -> list[dict[str, Any]]:
+        key = (int(limit), session_id, tuple(kinds) if kinds is not None else None)
+        cached = self._edges.get(key)
+        if cached is None:
+            cached = self._inner.list_edges(limit=limit, session_id=session_id, kinds=kinds)
+            self._edges[key] = cached
+        return cached
+
+
 def _answer_from_retrieval_result(
     result: dict[str, Any],
     *,
@@ -28,6 +66,7 @@ def _answer_from_retrieval_result(
             "citations": [],
             "node_ids": [],
         }
+    trace_store = _CachedTraceGraphStore(graph_store) if graph_store is not None else None
     citations: list[dict[str, Any]] = []
     node_ids: list[str] = []
     context_items: list[dict[str, Any]] = []
@@ -44,11 +83,11 @@ def _answer_from_retrieval_result(
         trace = (
             build_answer_trace(
                 seed_node_id=node_id,
-                graph_store=graph_store,
+                graph_store=trace_store,
                 query=str(result.get("query") or ""),
                 session_id=session_id,
             )
-            if graph_store is not None and node_id
+            if trace_store is not None and node_id
             else {}
         )
         support = _answer_support(doc=doc, graph_node=graph_node, neighbors=neighbors, trace=trace)

@@ -2194,3 +2194,40 @@ def test_unique_nonempty_dedupes_nested_citation_values() -> None:
         "E0002",
         "E0003",
     ]
+
+
+def test_answer_from_retrieval_result_caches_graph_trace_scans() -> None:
+    base = InMemoryGraphStore()
+    for idx in range(3):
+        base.upsert_node(GraphNode(id=f"n:{idx}", kind="ReasoningNode", label=f"Node {idx}", summary=f"Summary {idx}"))
+
+    class _CountingStore:
+        def __init__(self, inner: InMemoryGraphStore) -> None:
+            self.inner = inner
+            self.node_calls = 0
+            self.edge_calls = 0
+
+        def list_nodes(self, **kwargs: object) -> list[dict[str, object]]:
+            self.node_calls += 1
+            return self.inner.list_nodes(**kwargs)
+
+        def list_edges(self, **kwargs: object) -> list[dict[str, object]]:
+            self.edge_calls += 1
+            return self.inner.list_edges(**kwargs)
+
+    counting = _CountingStore(base)
+    hits = [
+        {
+            "score": 1.0 - (idx * 0.1),
+            "document": {"doc_id": f"doc:{idx}", "doc_type": "reasoning", "graph_node_id": f"n:{idx}", "title": f"T{idx}", "body": f"B{idx}"},
+            "graph_node": {"id": f"n:{idx}", "kind": "ReasoningNode"},
+            "neighbors": [],
+        }
+        for idx in range(3)
+    ]
+
+    answer = _answer_from_retrieval_result({"query": "node summary", "hits": hits}, graph_store=counting)
+
+    assert len(answer["citations"]) == 3
+    assert counting.node_calls == 1
+    assert counting.edge_calls == 1
