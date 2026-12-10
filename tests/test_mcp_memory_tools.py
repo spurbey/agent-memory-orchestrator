@@ -363,13 +363,17 @@ def test_mcp_graph_search_resolves_repo_name_to_active_projection(tmp_path) -> N
     try:
         result = svc.amo_graph_search(query="why was demo created", repo_id="agent-memory-orchestrator", limit=3)
         default_result = svc.amo_graph_search(query="why was demo created", limit=3)
+        unknown_result = svc.amo_graph_search(query="why was demo created", repo_id="unindexed-other-repo", limit=3)
     finally:
         svc.close()
 
     assert graph.calls[0]["repo_id"] == repo_id
     assert graph.calls[1]["repo_id"] == repo_id
+    assert len(graph.calls) == 2
     assert result["ok"] is True
     assert default_result["ok"] is True
+    assert unknown_result["ok"] is False
+    assert unknown_result["error"] == "active_repo_projection_missing"
     assert result["repo"]["id"] == repo_id
     assert default_result["repo"]["id"] == repo_id
 
