@@ -169,6 +169,7 @@ def retrieve_indexed_graph(
         if use_vector and settings.vector_backend != "disabled":
             embedding_store = GraphEmbeddingStore(conn, db_path=target_db)
             embedder = text_embedder_for_model(embedding_model, dims=settings.embedding_dims)
+        safe_limit = max(1, min(50, int(limit)))
         result = retrieve_indexed_session_graph(
             query=query,
             index_store=index,
@@ -179,14 +180,14 @@ def retrieve_indexed_graph(
             graph_scope=scope,
             session_id=session_id,
             repo_id=repo_id,
-            limit=max(1, min(50, int(limit))),
+            limit=safe_limit,
             expand_neighbors=12 if include_answer else 0,
             include_graph_nodes=include_answer,
             require_vector=require_vector,
             reranker_backend=settings.reranker_backend,
             reranker_model=settings.reranker_model,
-            rerank_top_k=settings.rerank_top_k,
-            rerank_max_chars=settings.rerank_max_chars,
+            rerank_top_k=min(settings.rerank_top_k, max(safe_limit * 2, 12)),
+            rerank_max_chars=min(settings.rerank_max_chars, 900),
         )
         payload = {
             "ok": True,

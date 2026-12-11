@@ -1,8 +1,23 @@
 ﻿from __future__ import annotations
 
+from functools import lru_cache
 from typing import Any, Iterable
 
 from .embeddings import embed_text
+
+
+@lru_cache(maxsize=2)
+def _load_sentence_transformer(model_name: str) -> Any:
+    try:
+        from sentence_transformers import SentenceTransformer
+    except Exception as exc:  # pragma: no cover - environment dependent
+        raise RuntimeError(f"text_embedding_runtime_unavailable:{exc}") from exc
+    try:
+        return SentenceTransformer(model_name, local_files_only=True)
+    except TypeError:
+        return SentenceTransformer(model_name)
+    except Exception as exc:  # pragma: no cover - environment dependent
+        raise RuntimeError(f"text_embedding_model_unavailable:{model_name}:{exc}") from exc
 
 
 class StrictTextEmbedder:
@@ -17,16 +32,7 @@ class StrictTextEmbedder:
             self.dims = max(1, int(dims))
             self._hash_dims = self.dims
             return
-        try:
-            from sentence_transformers import SentenceTransformer
-        except Exception as exc:  # pragma: no cover - environment dependent
-            raise RuntimeError(f"text_embedding_runtime_unavailable:{exc}") from exc
-        try:
-            self._model = SentenceTransformer(model_name, local_files_only=True)
-        except TypeError:
-            self._model = SentenceTransformer(model_name)
-        except Exception as exc:  # pragma: no cover - environment dependent
-            raise RuntimeError(f"text_embedding_model_unavailable:{model_name}:{exc}") from exc
+        self._model = _load_sentence_transformer(model_name)
         self._cache: dict[str, list[float]] = {}
         self.dims = _model_embedding_dimension(self._model)
 
