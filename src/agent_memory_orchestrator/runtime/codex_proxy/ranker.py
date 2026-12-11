@@ -68,7 +68,7 @@ class ProxyRankToolHitsAdapter:
             "kind": "rg",
             "text": captured.output,
             "raw_ref": captured.raw_ref,
-            "user_prompt": self._config.user_goal,
+            "user_prompt": captured.user_goal or self._config.user_goal,
         }
         graph = self._load_graph(repo_id, recent_tool_result=recent_tool_result)
         if graph is None:
@@ -78,7 +78,7 @@ class ProxyRankToolHitsAdapter:
         projection_documents = build_projection_set(graph).documents
         result = answer_rank_tool_hits(
             graph,
-            user_goal=self._config.user_goal,
+            user_goal=captured.user_goal or self._config.user_goal,
             recent_tool_result=recent_tool_result,
             max_results=self._config.max_results,
             projection_documents=projection_documents,
@@ -96,7 +96,11 @@ class ProxyRankToolHitsAdapter:
         request = HarnessQueryRequest(
             intent="rank_tool_hits",
             mode="rank_tool_hits",
-            user_goal=self._config.user_goal if self._config is not None else "",
+            user_goal=(
+                recent_tool_result.get("user_prompt", "")
+                if isinstance(recent_tool_result.get("user_prompt"), str)
+                else ""
+            ),
             recent_tool_result=recent_tool_result,
             max_cards=self._config.max_results if self._config is not None else 5,
         )

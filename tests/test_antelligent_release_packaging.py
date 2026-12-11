@@ -42,7 +42,16 @@ def test_package_antelligent_windows_artifact_manifest(tmp_path: Path) -> None:
 
 def test_package_antelligent_darwin_artifact_manifest(tmp_path: Path) -> None:
     target_root = tmp_path / "target"
-    exe = target_root / "release" / "bundle" / "macos" / "Antelligent.app" / "Contents" / "MacOS" / "antelligent"
+    exe = (
+        target_root
+        / "release"
+        / "bundle"
+        / "macos"
+        / "Antelligent.app"
+        / "Contents"
+        / "MacOS"
+        / "antelligent"
+    )
     exe.parent.mkdir(parents=True)
     exe.write_bytes(b"fake antelligent binary")
     output = tmp_path / "out"

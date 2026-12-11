@@ -34,6 +34,7 @@ discarding all post-wrap edits. The caller opts in explicitly.
 
 from __future__ import annotations
 
+import json
 import re
 import shutil
 from dataclasses import dataclass
@@ -79,7 +80,10 @@ def wrap(port: int, *, config_path: Path = _DEFAULT_CONFIG) -> WrapResult:
     existing = config_path.read_text(encoding="utf-8") if config_path.exists() else ""
 
     keys_block = _build_keys_block(port)
-    table_block = _build_table_block(port)
+    table_block = _build_table_block(
+        port,
+        requires_openai_auth=_uses_chatgpt_auth(config_path.parent / "auth.json"),
+    )
 
     already_has_keys = _KEYS_BEGIN in existing
     already_has_table = _TABLE_BEGIN in existing
@@ -177,16 +181,32 @@ def _build_keys_block(port: int) -> str:
     )
 
 
-def _build_table_block(port: int) -> str:
+def _build_table_block(port: int, *, requires_openai_auth: bool = False) -> str:
     base = _proxy_base_url(port)
-    return (
+    block = (
         f"{_TABLE_BEGIN}\n"
         "[model_providers.amo]\n"
         'name = "AMO Semantic Proxy"\n'
         f'base_url = "{base}"\n'
+        'wire_api = "responses"\n'
         "supports_websockets = true\n"
-        f"{_TABLE_END}\n"
     )
+    if requires_openai_auth:
+        block += "requires_openai_auth = true\n"
+    return block + f"{_TABLE_END}\n"
+
+
+def _uses_chatgpt_auth(auth_path: Path) -> bool:
+    try:
+        payload = json.loads(auth_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, json.JSONDecodeError):
+        return False
+    if not isinstance(payload, dict):
+        return False
+    if str(payload.get("auth_mode") or "").lower() == "chatgpt":
+        return True
+    tokens = payload.get("tokens")
+    return isinstance(tokens, dict) and bool(str(tokens.get("account_id") or "").strip())
 
 
 def _strip_amo_blocks(content: str) -> str:

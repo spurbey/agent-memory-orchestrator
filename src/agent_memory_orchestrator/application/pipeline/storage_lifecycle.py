@@ -91,6 +91,7 @@ def reset_production_storage(
     }
 
     _backup_path(settings.graph_path, backup_dir / "graph", manifest)
+    _backup_path(_central_graphs_dir(settings), backup_dir / "central_graph", manifest)
     _backup_path(settings.retrieval_db_path, backup_dir / "retrieval_db", manifest)
     _backup_path(settings.db_path, backup_dir / "main_db", manifest)
     _backup_path(settings.home / "config.json", backup_dir / "config.json", manifest)
@@ -102,6 +103,8 @@ def reset_production_storage(
     cleaned: dict[str, Any] = {"graph": False, "retrieval": False, "faiss": False}
     if clean_graph:
         _remove_path(settings.graph_path)
+        _remove_path(_central_graphs_dir(settings))
+        _clean_central_graph_tables(settings.db_path)
         settings.graph_path.parent.mkdir(parents=True, exist_ok=True)
         cleaned["graph"] = True
     if clean_retrieval:
@@ -252,11 +255,42 @@ def _remove_path(path: Path) -> None:
         resolved.unlink()
 
 
+def _central_graphs_dir(settings: Settings) -> Path:
+    return settings.home / ".graph" / "central"
+
+
+def _clean_central_graph_tables(db_path: Path) -> None:
+    if not db_path.exists():
+        return
+    conn = connect(db_path)
+    try:
+        for table in (
+            "v2_central_review_candidates",
+            "v2_central_merge_locks",
+            "v2_graph_commits",
+            "v2_graph_views",
+            "v2_central_merge_plans",
+        ):
+            try:
+                conn.execute(f"DELETE FROM {table}")
+            except Exception:
+                continue
+        conn.commit()
+    finally:
+        conn.close()
+
+
 def _clean_retrieval_tables(db_path: Path) -> None:
     db_path.parent.mkdir(parents=True, exist_ok=True)
     conn = connect(db_path)
     try:
-        for table in ("retrieval_documents_fts", "retrieval_documents", "graph_embeddings"):
+        for table in (
+            "retrieval_documents_fts",
+            "retrieval_documents",
+            "active_retrieval_projection",
+            "retrieval_projections",
+            "graph_embeddings",
+        ):
             try:
                 conn.execute(f"DELETE FROM {table}")
             except Exception:

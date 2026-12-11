@@ -1773,3 +1773,56 @@ def test_session_detail_prefers_production_raw_artifact_and_skips_pending_scan(t
     assert fallback["degraded"] is True
     assert len(fallback["timeline"]) == 2
     assert fallback["graph"]["nodes"] == []
+
+
+def test_production_reset_cleans_central_graphs_views_and_projections(tmp_path: Path) -> None:
+    settings = make_settings(tmp_path)
+    central_file = repo_central_graph_path(settings, "repo:demo") / "central.bin"
+    central_file.parent.mkdir(parents=True, exist_ok=True)
+    central_file.write_text("central graph", encoding="utf-8")
+
+    store = ProductionSessionJobStore(settings)
+    try:
+        store.ensure_graph_view(repo_id="repo:demo", branch="main", mode="active")
+        store.update_graph_view_head(repo_id="repo:demo", branch="main", mode="active", graph_commit_id="v2gcommit:old")
+    finally:
+        store.close()
+
+    conn = connect(settings.retrieval_db_path)
+    try:
+        idx = RetrievalIndexStore(conn)
+        idx.upsert_projection(
+            projection_id="rproj:demo",
+            repo_id="repo:demo",
+            projection_version="v1",
+            source_artifact_hash="a",
+            doc_content_hash="b",
+            status="validated",
+        )
+        idx.activate_projection(repo_id="repo:demo", projection_id="rproj:demo")
+    finally:
+        conn.close()
+
+    result = reset_production_storage(
+        settings,
+        backup=True,
+        clean_graph=True,
+        clean_retrieval=True,
+        force_if_daemon_running=True,
+    )
+
+    assert result["ok"] is True
+    assert not (settings.home / ".graph" / "central").exists()
+    assert (Path(result["backup_path"]) / "central_graph").exists()
+
+    store = ProductionSessionJobStore(settings)
+    try:
+        assert store.graph_view(repo_id="repo:demo", branch="main", mode="active") is None
+    finally:
+        store.close()
+
+    conn = connect(settings.retrieval_db_path)
+    try:
+        assert RetrievalIndexStore(conn).active_projection("repo:demo") is None
+    finally:
+        conn.close()

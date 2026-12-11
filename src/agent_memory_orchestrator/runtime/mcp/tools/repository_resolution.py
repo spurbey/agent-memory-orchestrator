@@ -13,7 +13,9 @@ def resolve_active_repo_id(settings: Settings, repo_id: str) -> str:
     requested = str(repo_id or "").strip()
     if requested.startswith("repo:"):
         return requested
-    return _active_repo_id_for_alias(settings, requested) or _default_active_repo_id(settings)
+    if not requested:
+        return _default_active_repo_id(settings)
+    return _active_repo_id_for_alias(settings, requested)
 
 
 def _default_active_repo_id(settings: Settings) -> str:

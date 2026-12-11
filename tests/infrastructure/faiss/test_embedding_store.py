@@ -105,3 +105,50 @@ def test_graph_embedding_marks_replaced_doc_content_stale(tmp_path: Path) -> Non
     stale = store.list_records(embedding_kind="text", model="test-model", graph_scope="session", status="stale")
     assert [record.embedding_id for record in active] == [new.embedding_id]
     assert [record.embedding_id for record in stale] == [old.embedding_id]
+
+
+def test_graph_embedding_faiss_cache_is_isolated_by_repo_id(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    store.upsert(_record("node:alpha", "Alpha repo vector.", [1.0, 0.0], graph_path="doc:alpha"))
+    store.upsert(_record("node:beta", "Beta repo vector.", [0.0, 1.0], graph_path="doc:beta"))
+
+    build_alpha = store.build_faiss_cache(
+        embedding_kind="text",
+        model="test-model",
+        graph_scope="session",
+        graph_paths={"doc:alpha"},
+        repo_id="repo:alpha",
+    )
+    build_beta = store.build_faiss_cache(
+        embedding_kind="text",
+        model="test-model",
+        graph_scope="session",
+        graph_paths={"doc:beta"},
+        repo_id="repo:beta",
+    )
+
+    assert build_alpha.status == build_beta.status
+    if build_alpha.status == "completed":
+        assert Path(build_alpha.index_path) != Path(build_beta.index_path)
+        hits_alpha, backend_alpha = store.search(
+            [1.0, 0.0],
+            embedding_kind="text",
+            model="test-model",
+            graph_scope="session",
+            limit=5,
+            backend="faiss",
+            repo_id="repo:alpha",
+        )
+        hits_beta, backend_beta = store.search(
+            [1.0, 0.0],
+            embedding_kind="text",
+            model="test-model",
+            graph_scope="session",
+            limit=5,
+            backend="faiss",
+            repo_id="repo:beta",
+        )
+        assert backend_alpha == "faiss:completed"
+        assert backend_beta == "faiss:completed"
+        assert [hit.graph_path for hit in hits_alpha] == ["doc:alpha"]
+        assert [hit.graph_path for hit in hits_beta] == ["doc:beta"]

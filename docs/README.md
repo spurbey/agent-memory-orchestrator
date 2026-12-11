@@ -12,6 +12,7 @@ This is the documentation map for Agent Memory Orchestrator.
 | Develop locally | [Local development](./setup/local-development.md) |
 | Configure local models | [Local models](./setup/local-models.md) |
 | Test retrieval quality | [Retrieval pipeline](./operations/retrieval.md) |
+| Understand peer-agent group chat | [Peer-agent group chat lifecycle](./peer_agent/group-chat-lifecycle.md) |
 | Build reusable skills from checkpoints | [Skill checkpoint pipeline](./skill_checkpoint/README.md) |
 | Connect Slack | [Slack connector](./integrations/slack.md) |
 | Understand repo layout | [Repository layout](./development/REPO_LAYOUT.md) |
@@ -30,6 +31,7 @@ Production source of truth:
 - [Local development](./setup/local-development.md)
 - [Local models](./setup/local-models.md)
 - [Retrieval pipeline](./operations/retrieval.md)
+- [Peer-agent group chat lifecycle](./peer_agent/group-chat-lifecycle.md)
 - [Skill checkpoint pipeline](./skill_checkpoint/README.md)
 - [Slack connector](./integrations/slack.md)
 

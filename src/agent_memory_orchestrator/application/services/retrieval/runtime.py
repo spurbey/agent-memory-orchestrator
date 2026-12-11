@@ -85,11 +85,18 @@ def embed_retrieval_index(
             extraction_run_id="graph_retrieval_index",
             limit=max(0, int(limit)),
         )
+        active_paths = (
+            {doc.doc_id for doc in index.list_documents(limit=100000, repo_id=repo_id)}
+            if rebuild_faiss and repo_id
+            else None
+        )
         faiss = (
             embedding_store.build_faiss_cache(
                 embedding_kind="retrieval_text",
                 model=embedding_model,
                 graph_scope=scope,
+                graph_paths=active_paths,
+                repo_id=repo_id,
             ).as_dict()
             if rebuild_faiss
             else {"status": "skipped", "reason": "disabled"}
@@ -129,13 +136,13 @@ def retrieve_indexed_graph(
     embedding_model = model or settings.embedding_model
     conn = connect(target_db)
     try:
+        index = RetrievalIndexStore(conn)
         scope = resolve_retrieval_graph_scope(
             conn,
             requested_scope=graph_scope or settings.retrieval_graph_scope,
             default_scope=graph_scope_for_path(settings.graph_path),
             embedding_model=embedding_model,
         )
-        index = RetrievalIndexStore(conn)
         if repo_id and not index.active_projection_id(repo_id):
             return {
                 "ok": False,
@@ -162,6 +169,7 @@ def retrieve_indexed_graph(
         if use_vector and settings.vector_backend != "disabled":
             embedding_store = GraphEmbeddingStore(conn, db_path=target_db)
             embedder = text_embedder_for_model(embedding_model, dims=settings.embedding_dims)
+        safe_limit = max(1, min(50, int(limit)))
         result = retrieve_indexed_session_graph(
             query=query,
             index_store=index,
@@ -172,14 +180,14 @@ def retrieve_indexed_graph(
             graph_scope=scope,
             session_id=session_id,
             repo_id=repo_id,
-            limit=max(1, min(50, int(limit))),
+            limit=safe_limit,
             expand_neighbors=12 if include_answer else 0,
             include_graph_nodes=include_answer,
             require_vector=require_vector,
             reranker_backend=settings.reranker_backend,
             reranker_model=settings.reranker_model,
-            rerank_top_k=settings.rerank_top_k,
-            rerank_max_chars=settings.rerank_max_chars,
+            rerank_top_k=min(settings.rerank_top_k, max(safe_limit * 2, 12)),
+            rerank_max_chars=min(settings.rerank_max_chars, 900),
         )
         payload = {
             "ok": True,

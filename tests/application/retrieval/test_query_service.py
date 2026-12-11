@@ -2194,3 +2194,64 @@ def test_unique_nonempty_dedupes_nested_citation_values() -> None:
         "E0002",
         "E0003",
     ]
+
+
+def test_answer_from_retrieval_result_caches_graph_trace_scans() -> None:
+    base = InMemoryGraphStore()
+    for idx in range(3):
+        base.upsert_node(GraphNode(id=f"n:{idx}", kind="ReasoningNode", label=f"Node {idx}", summary=f"Summary {idx}"))
+
+    class _CountingStore:
+        def __init__(self, inner: InMemoryGraphStore) -> None:
+            self.inner = inner
+            self.node_calls = 0
+            self.edge_calls = 0
+
+        def list_nodes(self, **kwargs: object) -> list[dict[str, object]]:
+            self.node_calls += 1
+            return self.inner.list_nodes(**kwargs)
+
+        def list_edges(self, **kwargs: object) -> list[dict[str, object]]:
+            self.edge_calls += 1
+            return self.inner.list_edges(**kwargs)
+
+    counting = _CountingStore(base)
+    hits = [
+        {
+            "score": 1.0 - (idx * 0.1),
+            "document": {"doc_id": f"doc:{idx}", "doc_type": "reasoning", "graph_node_id": f"n:{idx}", "title": f"T{idx}", "body": f"B{idx}"},
+            "graph_node": {"id": f"n:{idx}", "kind": "ReasoningNode"},
+            "neighbors": [],
+        }
+        for idx in range(3)
+    ]
+
+    answer = _answer_from_retrieval_result({"query": "node summary", "hits": hits}, graph_store=counting)
+
+    assert len(answer["citations"]) == 3
+    assert counting.node_calls == 1
+    assert counting.edge_calls == 1
+
+
+def test_retrieve_indexed_graph_bounds_cross_encoder_window(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    captured: dict[str, object] = {}
+
+    def fake_retrieve(**kwargs: object):
+        captured["rerank_top_k"] = kwargs["rerank_top_k"]
+        captured["rerank_max_chars"] = kwargs["rerank_max_chars"]
+        captured["limit"] = kwargs["limit"]
+        return SimpleNamespace(as_dict=lambda: {"query": kwargs["query"], "hits": [], "vector_status": "not_requested"})
+
+    monkeypatch.setattr(
+        "agent_memory_orchestrator.application.services.retrieval.runtime.retrieve_indexed_session_graph",
+        fake_retrieve,
+    )
+    settings = replace(_settings(tmp_path), rerank_top_k=50, rerank_max_chars=1800)
+    svc = GraphRagService(settings, store=_graph(), planner=DeterministicPlanner())
+    try:
+        res = svc.retrieve_indexed_graph(query="codex hooks", limit=5, use_vector=False, include_answer=False)
+    finally:
+        svc.close()
+
+    assert res["ok"] is True
+    assert captured == {"limit": 5, "rerank_top_k": 12, "rerank_max_chars": 900}

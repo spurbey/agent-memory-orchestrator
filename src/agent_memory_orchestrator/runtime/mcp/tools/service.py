@@ -34,7 +34,7 @@ class MemoryMcpToolService(MemoryToolMixin, GraphToolMixin, PeerToolMixin, Seman
         self.settings = settings
         self.memory = memory or MemoryService(settings)
         self._graph = graph
-        self._daemon = daemon or DaemonClient.from_settings(settings, timeout_seconds=60)
+        self._daemon = daemon or DaemonClient.from_settings(settings, timeout_seconds=120)
         self._peer_agent = peer_agent
         self.memory.init_db()
 

@@ -39,7 +39,7 @@ def main() -> None:
             print(f"~/.codex/config.toml already points to port {args.port}")
         else:
             snap = f" (snapshot: {result.snapshot_path})" if result.snapshot_path else ""
-            print(f"wrapped ~/.codex/config.toml → port {args.port}{snap}")
+            print(f"wrapped ~/.codex/config.toml -> port {args.port}{snap}")
 
     if args.mutate:
         os.environ["AMO_PROXY_MUTATE"] = "1"

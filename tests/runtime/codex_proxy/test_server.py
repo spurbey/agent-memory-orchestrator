@@ -182,6 +182,34 @@ async def test_responses_streams_upstream_status_code(app, transport):
     assert resp.status_code == 429
 
 
+@pytest.mark.anyio
+async def test_models_forwards_to_openai_for_api_key_auth(app, transport):
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+        response = await c.get("/v1/models?client_version=0.134.0")
+
+    assert response.status_code == 200
+    assert str(transport.last_request.url).startswith(f"{UPSTREAM}/models")
+
+
+@pytest.mark.anyio
+async def test_models_adapts_chatgpt_codex_registry(transport, monkeypatch):
+    transport._body = b'{"models":[{"slug":"gpt-5.4"},{"slug":"gpt-5.4-mini"}]}'
+    app = create_app(upstream_base_url=UPSTREAM)
+    import agent_memory_orchestrator.runtime.codex_proxy.server as _srv
+
+    monkeypatch.setattr(_srv, "_http_client", httpx.AsyncClient(transport=transport))
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+        response = await c.get(
+            "/v1/models?client_version=0.134.0",
+            headers={"ChatGPT-Account-ID": "acct_test"},
+        )
+
+    assert str(transport.last_request.url).startswith("https://chatgpt.com/backend-api/codex/models")
+    payload = response.json()
+    assert [item["id"] for item in payload["data"]] == ["gpt-5.4", "gpt-5.4-mini"]
+    assert [item["slug"] for item in payload["models"]] == ["gpt-5.4", "gpt-5.4-mini"]
+
+
 # ---------------------------------------------------------------------------
 # _normalize_base_url — unit tests (no network)
 # ---------------------------------------------------------------------------

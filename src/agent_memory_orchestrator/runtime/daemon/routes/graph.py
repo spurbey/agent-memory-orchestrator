@@ -88,55 +88,61 @@ def handle_graph_get(
             write_json(200, debug_qwen(settings, sample=sample))
             return True
 
-        if path in READ_ONLY_GET_GRAPH_PATHS:
-            graph = read_graph_service(
-                settings,
-                repo_id=repo_id if path in {"/api/graph/central", "/api/graph/version-flow"} else "",
-            )
-        else:
-            graph = GraphRagService(settings)
-        try:
-            if path == "/api/graph/status" or path == "/api/graph-merge-status":
-                write_json(200, graph.merge_status(session_id=session_id))
-                return True
-            if path == "/api/graph/session-context":
-                write_json(200, graph.current_context(session_id=session_id, limit=limit))
-                return True
-            if path == "/api/graph/raw-evidence":
-                graph_query = (query.get("query") or query.get("q") or [""])[0]
-                write_json(200, graph.raw_evidence(query=graph_query, limit=limit))
-                return True
-            if path == "/api/graph/work-trace":
-                commit = (query.get("commit") or ["HEAD"])[0] or "HEAD"
-                cwd = (query.get("cwd") or [""])[0] or None
-                write_json(200, graph.work_trace(commit=commit, cwd=cwd))
-                return True
-            if path == "/api/graph/session-detail":
-                write_json(200, graph.session_detail(session_id=session_id, limit=limit))
-                return True
-            if path == "/api/graph/central":
-                full = (query.get("full") or ["false"])[0].lower() == "true"
-                central_limit = bounded_int(
-                    raw_limit,
-                    default=5000 if full else 360,
-                    minimum=1,
-                    maximum=10000 if full else 500,
-                )
-                write_json(200, graph.central_graph(limit=central_limit, full=full, repo_id=repo_id))
-                return True
-            if path == "/api/graph/version-flow":
-                commit = (query.get("commit") or [""])[0]
-                write_json(200, graph.version_flow(commit=commit, session_id=session_id, repo_id=repo_id, limit=limit))
-                return True
-            if path == "/api/debug/drain":
-                with DRAIN_LOCK, GRAPH_WRITE_LOCK:
+        if path == "/api/debug/drain":
+            with DRAIN_LOCK, GRAPH_WRITE_LOCK:
+                graph = GraphRagService(settings)
+                try:
                     write_json(200, debug_drain(graph._new_drain(), session_id=session_id))  # noqa: SLF001
-                return True
-            if path == "/api/debug/graph":
-                write_json(200, debug_graph(graph, session_id=session_id))
-                return True
-        finally:
-            graph.close()
+                finally:
+                    graph.close()
+            return True
+
+        with GRAPH_WRITE_LOCK:
+            if path in READ_ONLY_GET_GRAPH_PATHS:
+                graph = read_graph_service(
+                    settings,
+                    repo_id=repo_id if path in {"/api/graph/central", "/api/graph/version-flow"} else "",
+                )
+            else:
+                graph = GraphRagService(settings)
+            try:
+                if path == "/api/graph/status" or path == "/api/graph-merge-status":
+                    write_json(200, graph.merge_status(session_id=session_id))
+                    return True
+                if path == "/api/graph/session-context":
+                    write_json(200, graph.current_context(session_id=session_id, limit=limit))
+                    return True
+                if path == "/api/graph/raw-evidence":
+                    graph_query = (query.get("query") or query.get("q") or [""])[0]
+                    write_json(200, graph.raw_evidence(query=graph_query, limit=limit))
+                    return True
+                if path == "/api/graph/work-trace":
+                    commit = (query.get("commit") or ["HEAD"])[0] or "HEAD"
+                    cwd = (query.get("cwd") or [""])[0] or None
+                    write_json(200, graph.work_trace(commit=commit, cwd=cwd))
+                    return True
+                if path == "/api/graph/session-detail":
+                    write_json(200, graph.session_detail(session_id=session_id, limit=limit))
+                    return True
+                if path == "/api/graph/central":
+                    full = (query.get("full") or ["false"])[0].lower() == "true"
+                    central_limit = bounded_int(
+                        raw_limit,
+                        default=5000 if full else 360,
+                        minimum=1,
+                        maximum=10000 if full else 500,
+                    )
+                    write_json(200, graph.central_graph(limit=central_limit, full=full, repo_id=repo_id))
+                    return True
+                if path == "/api/graph/version-flow":
+                    commit = (query.get("commit") or [""])[0]
+                    write_json(200, graph.version_flow(commit=commit, session_id=session_id, repo_id=repo_id, limit=limit))
+                    return True
+                if path == "/api/debug/graph":
+                    write_json(200, debug_graph(graph, session_id=session_id))
+                    return True
+            finally:
+                graph.close()
     except _CLIENT_ABORT_ERRORS:
         return True
     except (GraphBackendUnavailable, QwenUnavailable) as exc:
@@ -207,18 +213,19 @@ def handle_graph_post(
 ) -> bool:
     """Handle graph POST routes that mutate or query production graph state."""
     if path == "/graph/search":
-        graph = read_graph_service(settings)
-        try:
-            limit = bounded_int(str(payload.get("limit") or ""), default=8, minimum=1, maximum=50)
-            result = graph.graph_search(
-                query=str(payload.get("query") or ""),
-                limit=limit,
-                include_raw=bool(payload.get("include_raw")),
-                include_historical=bool(payload.get("include_historical")),
-            )
-            write_json(200, result)
-        finally:
-            graph.close()
+        with GRAPH_WRITE_LOCK:
+            graph = read_graph_service(settings)
+            try:
+                limit = bounded_int(str(payload.get("limit") or ""), default=8, minimum=1, maximum=50)
+                result = graph.graph_search(
+                    query=str(payload.get("query") or ""),
+                    limit=limit,
+                    include_raw=bool(payload.get("include_raw")),
+                    include_historical=bool(payload.get("include_historical")),
+                )
+            finally:
+                graph.close()
+        write_json(200, result)
         return True
 
     if path == "/graph/drain":
@@ -243,31 +250,33 @@ def handle_graph_post(
         return True
 
     if path == "/graph/work-trace":
-        graph = read_graph_service(settings)
-        try:
-            result = graph.work_trace(
-                commit=str(payload.get("commit") or "HEAD"),
-                cwd=payload.get("cwd") or None,
-            )
-            write_json(200, result)
-        finally:
-            graph.close()
+        with GRAPH_WRITE_LOCK:
+            graph = read_graph_service(settings)
+            try:
+                result = graph.work_trace(
+                    commit=str(payload.get("commit") or "HEAD"),
+                    cwd=payload.get("cwd") or None,
+                )
+            finally:
+                graph.close()
+        write_json(200, result)
         return True
 
     if path == "/graph/version-flow":
         repo_id = str(payload.get("repo_id") or "")
-        graph = read_graph_service(settings, repo_id=repo_id)
-        try:
-            limit = bounded_int(str(payload.get("limit") or ""), default=100, minimum=1, maximum=500)
-            result = graph.version_flow(
-                commit=str(payload.get("commit") or ""),
-                session_id=str(payload.get("session_id") or ""),
-                repo_id=repo_id,
-                limit=limit,
-            )
-            write_json(200, result)
-        finally:
-            graph.close()
+        with GRAPH_WRITE_LOCK:
+            graph = read_graph_service(settings, repo_id=repo_id)
+            try:
+                limit = bounded_int(str(payload.get("limit") or ""), default=100, minimum=1, maximum=500)
+                result = graph.version_flow(
+                    commit=str(payload.get("commit") or ""),
+                    session_id=str(payload.get("session_id") or ""),
+                    repo_id=repo_id,
+                    limit=limit,
+                )
+            finally:
+                graph.close()
+        write_json(200, result)
         return True
 
     return False

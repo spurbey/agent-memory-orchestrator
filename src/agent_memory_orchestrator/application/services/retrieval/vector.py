@@ -28,6 +28,7 @@ def vector_candidates(
         model=embedding_model,
         graph_scope=graph_scope,
         limit=candidate_limit,
+        repo_id=repo_id,
     )
     doc_ids: list[str] = []
     scores: dict[str, float] = {}

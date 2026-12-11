@@ -591,6 +591,74 @@ def test_retrieval_projection_is_not_active_until_activation_gate_passes(tmp_pat
         store.close()
 
 
+def test_failed_retrieval_projection_gate_preserves_existing_active_docs(tmp_path: Path) -> None:
+    settings = make_settings(tmp_path)
+    initialize_fresh_production_storage(settings)
+    store = ProductionSessionJobStore(settings)
+    try:
+        repo_id = "repo:remote:preserve-active"
+        runner = ProductionSessionJobRunner(settings, job_store=store)
+
+        valid_job = store.enqueue_session(session_id="s-valid-proj", boundary_event_id="b1", repo_path=str(tmp_path)).job
+        store.update_job_repo_identity(job_id=valid_job["job_id"], repo_path=str(tmp_path), repo_id=repo_id, reason="test", metadata={})
+        valid_job = store.get_job(valid_job["job_id"]) or valid_job
+        valid_kuzu = Path(str(valid_job["artifact_dir"])) / "kuzu_write"
+        valid_kuzu.mkdir(parents=True, exist_ok=True)
+        valid_manifest = {
+            "nodes": [
+                {
+                    "id": "file-impact:keep",
+                    "kind": "FileImpactSummary",
+                    "label": "Kept impact summary",
+                    "summary": "Keep active curated projection intact",
+                    "properties": {"path": "src/keep.py", "source": "curated_graph_manifest"},
+                }
+            ],
+            "edges": [],
+        }
+        (valid_kuzu / "compact_graph_manifest.json").write_text(json.dumps(valid_manifest), encoding="utf-8")
+        (valid_kuzu / "curated_graph_manifest.json").write_text(json.dumps(valid_manifest), encoding="utf-8")
+        valid_dir = Path(str(valid_job["artifact_dir"])) / "retrieval_docs"
+        valid_dir.mkdir(parents=True, exist_ok=True)
+        valid_res = runner._stage_retrieval_docs(valid_job, Path(str(valid_job["artifact_dir"])), valid_dir)
+        active_id = valid_res.diagnostics["active_projection_id"]
+        assert active_id
+
+        bad_job = store.enqueue_session(session_id="s-bad-proj", boundary_event_id="b2", repo_path=str(tmp_path)).job
+        store.update_job_repo_identity(job_id=bad_job["job_id"], repo_path=str(tmp_path), repo_id=repo_id, reason="test", metadata={})
+        bad_job = store.get_job(bad_job["job_id"]) or bad_job
+        bad_kuzu = Path(str(bad_job["artifact_dir"])) / "kuzu_write"
+        bad_kuzu.mkdir(parents=True, exist_ok=True)
+        bad_manifest = {
+            "nodes": [
+                {
+                    "id": "code:if",
+                    "kind": "CodeNode",
+                    "label": "If",
+                    "summary": "raw trace node failing activation gate",
+                    "properties": {},
+                }
+            ],
+            "edges": [],
+        }
+        (bad_kuzu / "compact_graph_manifest.json").write_text(json.dumps(bad_manifest), encoding="utf-8")
+        (bad_kuzu / "curated_graph_manifest.json").write_text(json.dumps(bad_manifest), encoding="utf-8")
+        bad_dir = Path(str(bad_job["artifact_dir"])) / "retrieval_docs"
+        bad_dir.mkdir(parents=True, exist_ok=True)
+        bad_res = runner._stage_retrieval_docs(bad_job, Path(str(bad_job["artifact_dir"])), bad_dir)
+
+        assert bad_res.diagnostics["activation_gate"]["passed"] is False
+        assert bad_res.diagnostics["projection_status"] == "review_required"
+        with connect(settings.retrieval_db_path) as conn:
+            index = RetrievalIndexStore(conn)
+            assert index.active_projection_id(repo_id) == active_id
+            active_docs = index.list_documents(repo_id=repo_id)
+            assert [doc.title for doc in active_docs] == ["Kept impact summary"]
+            assert [doc.projection_id for doc in active_docs] == [active_id]
+    finally:
+        store.close()
+
+
 def test_quality_readiness_reports_partial_vector_state() -> None:
     central = {
         "status": "applied",
