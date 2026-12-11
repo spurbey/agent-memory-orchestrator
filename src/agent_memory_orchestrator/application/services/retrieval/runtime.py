@@ -136,13 +136,13 @@ def retrieve_indexed_graph(
     embedding_model = model or settings.embedding_model
     conn = connect(target_db)
     try:
+        index = RetrievalIndexStore(conn)
         scope = resolve_retrieval_graph_scope(
             conn,
             requested_scope=graph_scope or settings.retrieval_graph_scope,
             default_scope=graph_scope_for_path(settings.graph_path),
             embedding_model=embedding_model,
         )
-        index = RetrievalIndexStore(conn)
         if repo_id and not index.active_projection_id(repo_id):
             return {
                 "ok": False,
